@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import za.co.siba18k.zarremit.wallet.WalletRepository;
+import za.co.siba18k.zarremit.webhook.PaymentWebhookRepository;
 
 /** End-to-end HTTP integration tests for transfers, remittances, idempotency, and FX quotes. */
 @SpringBootTest
@@ -26,6 +27,9 @@ class TransferControllerIntegrationTest {
 
     @Autowired
     private WebApplicationContext context;
+
+    @Autowired
+    private PaymentWebhookRepository paymentWebhookRepository;
 
     @Autowired
     private TransferRepository transferRepository;
@@ -37,6 +41,7 @@ class TransferControllerIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        paymentWebhookRepository.deleteAll();
         transferRepository.deleteAll();
         walletRepository.deleteAll();
         mvc = MockMvcBuilders.webAppContextSetup(context).build();

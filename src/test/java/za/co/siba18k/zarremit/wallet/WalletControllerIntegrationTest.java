@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import za.co.siba18k.zarremit.transfer.TransferRepository;
+import za.co.siba18k.zarremit.webhook.PaymentWebhookRepository;
 
 /**
  * Full-stack integration tests backed by Flyway SQL migrations + Spring Data JPA.
@@ -31,6 +32,9 @@ class WalletControllerIntegrationTest {
     private WebApplicationContext context;
 
     @Autowired
+    private PaymentWebhookRepository paymentWebhookRepository;
+
+    @Autowired
     private TransferRepository transferRepository;
 
     @Autowired
@@ -40,6 +44,7 @@ class WalletControllerIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        paymentWebhookRepository.deleteAll();
         transferRepository.deleteAll();
         walletRepository.deleteAll();
         mvc = MockMvcBuilders.webAppContextSetup(context).build();

@@ -1,58 +1,63 @@
 # ZAR-Remit API
 
-A cross-border remittance and wallet REST API built with **Java 21**, **Spring Boot 4**, **Spring Data JPA**, and **Flyway / PostgreSQL**. Built in modules to learn Java backend engineering, relational database design, concurrency safety, Docker, and payment-API security, with automated tests at every step.
-
-> **Status: Module 2 of 5 complete.** PostgreSQL-first Flyway SQL migrations, Spring Data JPA persistence, ZAR cross-border FX quotes, idempotent wallet & remittance transfers, deadlock-free pessimistic row locking, and multi-threaded concurrency tests.
-
-## Roadmap
-
-| Module | Focus | Status |
-| --- | --- | --- |
-| 1 | Java 21 + Spring Boot layered REST API (wallets, deposits, withdrawals) | Done |
-| 2 | PostgreSQL + Flyway migrations, idempotent transfers, ZAR FX quotes, row locking | Done |
-| 3 | Signed payment webhooks (HMAC-SHA256) + OpenAPI / Swagger UI | Next |
-| 4 | Multi-stage Dockerfile, Docker Compose (app + PostgreSQL 16), GitHub Actions CI | Planned |
-| 5 | GitHub publish, interview readiness & CV update | Planned |
+A production-style **Cross-Border Remittance, ZAR Wallet & Signed Payment Webhook REST API** built with **Java 21**, **Spring Boot 4**, **Spring Data JPA**, **PostgreSQL 16**, **Flyway**, **OpenAPI / Swagger UI**, and **Docker**.
 
 ## Architecture
 
 ```
-HTTP  ->  WalletController / TransferController / FxController  (Presentation + @Valid)
-      ->  WalletService / TransferService / FxQuoteService       (Business Logic + @Transactional)
-      ->  WalletRepository / TransferRepository                  (Spring Data JPA + PESSIMISTIC_WRITE)
-      ->  Flyway V1__init.sql -> PostgreSQL (or H2 PostgreSQL mode locally)
+HTTP / Swagger UI
+   │
+   ▼
+Controllers   (WalletController, TransferController, FxController, PaymentWebhookController)
+   │           Bean Validation (@Valid) + RFC 9457 Problem Details (GlobalExceptionHandler)
+   ▼
+Services      (WalletService, TransferService, FxQuoteService, PaymentWebhookService)
+   │           @Transactional + Idempotency-Key replay + HMAC-SHA256 verification
+   ▼
+Repositories  (Spring Data JPA + @Lock(PESSIMISTIC_WRITE) / SELECT ... FOR UPDATE)
+   │           Deterministic ascending-UUID lock ordering prevents deadlocks
+   ▼
+PostgreSQL 16 (Flyway SQL migrations V1__init.sql + V2__payment_webhooks.sql, ddl-auto=validate)
 ```
 
-## API (v1)
+## Key Fintech Engineering Patterns
+- **Exact Money Math:** `BigDecimal` + `RoundingMode.HALF_EVEN` (banker's rounding) paired with SQL `NUMERIC(19, 2)` and `CHECK (balance >= 0)`.
+- **Idempotency Keys:** `POST /api/v1/transfers/wallet` and `POST /api/v1/transfers/remittance` require an `Idempotency-Key` header backed by a `UNIQUE` SQL constraint — identical retries return `200 OK` (`Idempotent-Replayed: true`) with zero double-charging; mismatched payloads fail with `409 Conflict`.
+- **Concurrency & Deadlock Safety:** `SELECT ... FOR UPDATE` row locks prevent concurrent withdrawal race conditions; wallet-to-wallet transfers always acquire locks in ascending UUID order so simultaneous `A → B` and `B → A` transfers cannot deadlock.
+- **Signed Payment Webhooks (PayFast / Hello Pay Style):** `POST /api/v1/webhooks/payments` verifies **HMAC-SHA256** signatures over raw request bytes using constant-time `MessageDigest.isEqual`, rejects forged/tampered payloads (`401`), and deduplicates gateway retries by `eventId`.
+- **Docker & Dual-DB CI:** Multi-stage Alpine `Dockerfile` (non-root user + `/actuator/health` check), `docker-compose.yml` (API + PostgreSQL 16), and GitHub Actions CI running the full test suite against both H2-PostgreSQL mode and **real PostgreSQL 16**, followed by a live Docker Compose smoke test.
 
-### Wallets
-| Method | Endpoint | Description | Success |
-| --- | --- | --- | --- |
-| POST | `/api/v1/wallets` | Create a ZAR wallet | 201 + `Location` |
-| GET | `/api/v1/wallets` | List wallets | 200 |
-| GET | `/api/v1/wallets/{id}` | Get one wallet | 200 |
-| POST | `/api/v1/wallets/{id}/deposits` | Deposit `{ "amount": 100.00 }` | 200 |
-| POST | `/api/v1/wallets/{id}/withdrawals` | Withdraw `{ "amount": 50.00 }` | 200 |
+## API Endpoints (v1)
 
-### FX Quotes & Transfers (Idempotent)
-| Method | Endpoint | Description | Success |
-| --- | --- | --- | --- |
-| GET | `/api/v1/fx/rates` | List supported remittance corridors (`USD`, `ZWL`, `MWK`, `KES`, `NGN`) | 200 |
-| GET | `/api/v1/fx/quotes?amountZar=1000.00&to=USD` | Get ZAR cross-border FX + fee quote | 200 |
-| POST | `/api/v1/transfers/wallet` | ZAR wallet-to-wallet transfer (requires `Idempotency-Key` header) | 201 (or 200 on replay) |
-| POST | `/api/v1/transfers/remittance` | Cross-border remittance debiting principal + fee (requires `Idempotency-Key`) | 201 (or 200 on replay) |
-| GET | `/api/v1/transfers/{id}` | Fetch one transfer receipt | 200 |
-| GET | `/api/v1/wallets/{walletId}/transfers` | Wallet transfer statement (newest first) | 200 |
-| GET | `/actuator/health` | Health check | 200 |
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `POST` | `/api/v1/wallets` | Create a ZAR wallet (normalises SA mobile numbers to `+27...`) |
+| `GET` | `/api/v1/wallets` | List wallets |
+| `GET` | `/api/v1/wallets/{id}` | Fetch one wallet |
+| `POST` | `/api/v1/wallets/{id}/deposits` | Deposit ZAR (row-locked) |
+| `POST` | `/api/v1/wallets/{id}/withdrawals` | Withdraw ZAR (row-locked, overdraft → `422`) |
+| `GET` | `/api/v1/fx/rates` | Supported cross-border corridors (`USD`, `ZWL`, `MWK`, `KES`, `NGN`) |
+| `GET` | `/api/v1/fx/quotes?amountZar=1000.00&to=USD` | ZAR cross-border FX + tiered fee quote |
+| `POST` | `/api/v1/transfers/wallet` | Idempotent ZAR wallet-to-wallet transfer (`Idempotency-Key` header) |
+| `POST` | `/api/v1/transfers/remittance` | Idempotent cross-border remittance debiting principal + fee |
+| `GET` | `/api/v1/transfers/{id}` | Fetch transfer receipt |
+| `GET` | `/api/v1/wallets/{walletId}/transfers` | Wallet transfer statement (newest first) |
+| `POST` | `/api/v1/webhooks/payments` | Signed HMAC-SHA256 payment webhook (`X-Webhook-Signature` header) |
+| `GET` | `/api/v1/wallets/{walletId}/webhooks` | Wallet webhook audit trail |
+| `GET` | `/swagger-ui.html` | Interactive Swagger / OpenAPI 3 UI |
+| `GET` | `/actuator/health` | Container & readiness health probe |
 
-Errors use RFC 9457 Problem Details: `400` validation/missing header, `404` not found, `409` duplicate phone or idempotency payload conflict, `422` insufficient funds.
+## Run Locally
 
-## Run locally
-
-Requires JDK 21. Maven is downloaded automatically by the wrapper.
-
+### Without Docker (JDK 21 only — uses H2 in PostgreSQL mode)
 ```powershell
-.\mvnw.cmd test                                         # run full unit, integration & concurrency suite
-.\mvnw.cmd spring-boot:run                              # default local profile (H2 in PostgreSQL mode)
-.\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=postgres  # real PostgreSQL 16 (uses DB_URL/DB_USERNAME/DB_PASSWORD)
+.\mvnw.cmd test
+.\mvnw.cmd spring-boot:run
+# Swagger UI: http://localhost:8080/swagger-ui.html
+```
+
+### With Docker Compose (API + PostgreSQL 16)
+```bash
+docker compose up --build
+# Swagger UI: http://localhost:8080/swagger-ui.html
 ```

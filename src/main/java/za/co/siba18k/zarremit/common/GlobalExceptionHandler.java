@@ -19,12 +19,18 @@ import za.co.siba18k.zarremit.transfer.TransferNotFoundException;
 import za.co.siba18k.zarremit.wallet.DuplicateWalletException;
 import za.co.siba18k.zarremit.wallet.InsufficientFundsException;
 import za.co.siba18k.zarremit.wallet.WalletNotFoundException;
+import za.co.siba18k.zarremit.webhook.InvalidWebhookSignatureException;
 
 /**
  * Converts domain and validation exceptions into consistent RFC 9457 Problem Details JSON.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(InvalidWebhookSignatureException.class)
+    public ProblemDetail invalidWebhookSignature(InvalidWebhookSignatureException ex) {
+        return problem(HttpStatus.UNAUTHORIZED, "Invalid webhook signature", ex.getMessage());
+    }
 
     @ExceptionHandler(WalletNotFoundException.class)
     public ProblemDetail walletNotFound(WalletNotFoundException ex) {

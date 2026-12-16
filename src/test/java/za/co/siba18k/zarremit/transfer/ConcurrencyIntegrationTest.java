@@ -23,6 +23,7 @@ import za.co.siba18k.zarremit.wallet.InsufficientFundsException;
 import za.co.siba18k.zarremit.wallet.Wallet;
 import za.co.siba18k.zarremit.wallet.WalletRepository;
 import za.co.siba18k.zarremit.wallet.WalletService;
+import za.co.siba18k.zarremit.webhook.PaymentWebhookRepository;
 
 /**
  * Multi-threaded concurrency proofs for Module 2:
@@ -39,6 +40,9 @@ class ConcurrencyIntegrationTest {
     private TransferService transferService;
 
     @Autowired
+    private PaymentWebhookRepository paymentWebhookRepository;
+
+    @Autowired
     private TransferRepository transferRepository;
 
     @Autowired
@@ -46,6 +50,7 @@ class ConcurrencyIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        paymentWebhookRepository.deleteAll();
         transferRepository.deleteAll();
         walletRepository.deleteAll();
     }
