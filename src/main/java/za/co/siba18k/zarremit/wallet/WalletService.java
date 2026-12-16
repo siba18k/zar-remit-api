@@ -5,12 +5,15 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Business Logic layer (same role as ContactManager in your DSW03A1 C# project).
+ * Business Logic layer for wallets.
  *
- * The repository arrives through the constructor: this is Dependency Injection.
- * No "new InMemoryWalletRepository()" anywhere, so tests can pass in any implementation.
+ * Notice what changed from Module 1 -> Module 2:
+ *  - Zero SQL written here; WalletRepository swapped from in-memory to JPA/PostgreSQL.
+ *  - {@code @Transactional} + {@code findByIdForUpdate} lock the wallet row during
+ *    deposits and withdrawals, closing the Module 1 concurrency race condition.
  */
 @Service
 public class WalletService {
@@ -21,6 +24,7 @@ public class WalletService {
         this.repository = repository;
     }
 
+    @Transactional
     public Wallet createWallet(String ownerName, String phoneNumber) {
         String phone = normalisePhone(phoneNumber);
         if (repository.existsByPhoneNumber(phone)) {
@@ -29,22 +33,28 @@ public class WalletService {
         return repository.save(new Wallet(ownerName.trim(), phone));
     }
 
+    @Transactional(readOnly = true)
     public Wallet getWallet(UUID id) {
         return repository.findById(id).orElseThrow(() -> new WalletNotFoundException(id));
     }
 
+    @Transactional(readOnly = true)
     public List<Wallet> listWallets() {
         return repository.findAll();
     }
 
+    @Transactional
     public Wallet deposit(UUID id, BigDecimal amount) {
-        Wallet wallet = getWallet(id);
+        Wallet wallet = repository.findByIdForUpdate(id)
+                .orElseThrow(() -> new WalletNotFoundException(id));
         wallet.deposit(amount);
         return repository.save(wallet);
     }
 
+    @Transactional
     public Wallet withdraw(UUID id, BigDecimal amount) {
-        Wallet wallet = getWallet(id);
+        Wallet wallet = repository.findByIdForUpdate(id)
+                .orElseThrow(() -> new WalletNotFoundException(id));
         wallet.withdraw(amount);
         return repository.save(wallet);
     }

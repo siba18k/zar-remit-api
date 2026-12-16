@@ -1,22 +1,29 @@
 package za.co.siba18k.zarremit.wallet;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import jakarta.persistence.LockModeType;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
 /**
- * Data Access layer contract (C# equivalent: an IWalletRepository interface).
+ * Spring Data JPA repository: Spring generates the SQL implementation at startup.
  *
- * The service depends on this INTERFACE, not on a concrete class. In Module 2
- * we replace the in-memory version with PostgreSQL without touching the service.
+ * {@link #findByIdForUpdate(UUID)} emits {@code SELECT ... FROM wallets WHERE id = ? FOR UPDATE},
+ * locking that wallet row until the surrounding {@code @Transactional} method commits so two
+ * concurrent withdrawals cannot both pass the balance check.
  */
-public interface WalletRepository {
-
-    Wallet save(Wallet wallet);
-
-    Optional<Wallet> findById(UUID id);
+public interface WalletRepository extends JpaRepository<Wallet, UUID> {
 
     boolean existsByPhoneNumber(String phoneNumber);
 
-    List<Wallet> findAll();
+    Optional<Wallet> findByPhoneNumber(String phoneNumber);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select w from Wallet w where w.id = :id")
+    Optional<Wallet> findByIdForUpdate(@Param("id") UUID id);
 }

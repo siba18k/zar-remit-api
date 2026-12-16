@@ -6,24 +6,49 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+
 /**
- * Domain entity: a customer's ZAR wallet.
+ * Domain entity + JPA table mapping for a customer's ZAR wallet.
  *
- * C# comparison: this is like a class with private setters. Business rules
- * (no negative deposits, no overdrafts) live HERE, so no other layer can put
- * a wallet into an invalid state.
- *
- * Money is always BigDecimal (C# equivalent: decimal). Never use double for money:
- * 0.1 + 0.2 != 0.3 in floating point.
+ * Business rules (no negative deposits, no overdrafts) remain inside the entity.
+ * {@code @Version} adds optimistic locking as a second safety net alongside our
+ * database {@code SELECT ... FOR UPDATE} pessimistic row locks.
  */
+@Entity
+@Table(name = "wallets")
 public class Wallet {
 
-    private final UUID id;
-    private final String ownerName;
-    private final String phoneNumber;
-    private final String currency;
-    private final Instant createdAt;
+    @Id
+    @Column(name = "id", nullable = false, updatable = false)
+    private UUID id;
+
+    @Column(name = "owner_name", nullable = false)
+    private String ownerName;
+
+    @Column(name = "phone_number", nullable = false, unique = true)
+    private String phoneNumber;
+
+    @Column(name = "currency", nullable = false)
+    private String currency;
+
+    @Column(name = "balance", nullable = false, precision = 19, scale = 2)
     private BigDecimal balance;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    /** Required by JPA / Hibernate to instantiate rows read from SQL. */
+    protected Wallet() {
+    }
 
     public Wallet(String ownerName, String phoneNumber) {
         this.id = UUID.randomUUID();
@@ -31,7 +56,7 @@ public class Wallet {
         this.phoneNumber = Objects.requireNonNull(phoneNumber, "phoneNumber");
         this.currency = "ZAR";
         this.createdAt = Instant.now();
-        this.balance = BigDecimal.ZERO.setScale(2);
+        this.balance = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_EVEN);
     }
 
     public void deposit(BigDecimal amount) {
@@ -55,7 +80,7 @@ public class Wallet {
     }
 
     private static BigDecimal normalise(BigDecimal amount) {
-        return amount.setScale(2, RoundingMode.HALF_EVEN); // banker's rounding
+        return amount.setScale(2, RoundingMode.HALF_EVEN);
     }
 
     public UUID getId() { return id; }
@@ -64,4 +89,5 @@ public class Wallet {
     public String getCurrency() { return currency; }
     public Instant getCreatedAt() { return createdAt; }
     public BigDecimal getBalance() { return balance; }
+    public long getVersion() { return version; }
 }

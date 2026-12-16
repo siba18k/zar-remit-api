@@ -14,26 +14,34 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import za.co.siba18k.zarremit.transfer.TransferRepository;
+
 /**
- * Integration tests: boots the full Spring app and sends real HTTP-shaped
- * requests through Controller -> Service -> Repository, checking status codes and JSON.
+ * Full-stack integration tests backed by Flyway SQL migrations + Spring Data JPA.
  */
 @SpringBootTest
-@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD) // fresh in-memory store per test
 class WalletControllerIntegrationTest {
 
     @Autowired
     private WebApplicationContext context;
 
+    @Autowired
+    private TransferRepository transferRepository;
+
+    @Autowired
+    private WalletRepository walletRepository;
+
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
+        transferRepository.deleteAll();
+        walletRepository.deleteAll();
         mvc = MockMvcBuilders.webAppContextSetup(context).build();
     }
 
@@ -48,8 +56,7 @@ class WalletControllerIntegrationTest {
         return JsonPath.read(body, "$.id");
     }
 
-    private org.springframework.test.web.servlet.ResultActions postAmount(String id, String action, String amount)
-            throws Exception {
+    private ResultActions postAmount(String id, String action, String amount) throws Exception {
         return mvc.perform(post("/api/v1/wallets/{id}/{action}", id, action)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"amount\": " + amount + "}"));
